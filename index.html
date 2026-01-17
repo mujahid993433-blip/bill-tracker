@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mess Tracker</title>
+<style>
+body { font-family: 'Segoe UI', sans-serif; background:#f0f2f5; margin:0; padding:0;}
+header { background:#4caf50; color:white; text-align:center; padding:20px; font-size:24px; }
+.container { max-width:800px; margin:30px auto; background:white; padding:20px; border-radius:12px; box-shadow:0 0 15px rgba(0,0,0,0.1);}
+input, select, button { padding:10px; margin:5px 0; border-radius:6px; border:1px solid #ccc; width:100%; box-sizing:border-box;}
+button { background:#4caf50; color:white; border:none; cursor:pointer; transition:0.3s; }
+button:hover { background:#45a049; }
+h2 { color:#333; }
+table { width:100%; border-collapse: collapse; margin-top:10px;}
+th, td { border:1px solid #ddd; padding:10px; text-align:center;}
+th { background:#4caf50; color:white;}
+.hidden { display:none; }
+</style>
+</head>
+<body>
+<header>Mess Tracker System</header>
+<div class="container">
+
+    <!-- Login Section -->
+    <div id="loginSection">
+        <h2>Login</h2>
+        <input type="text" id="username" placeholder="Username">
+        <select id="role">
+            <option value="owner">Mess Owner</option>
+            <option value="customer">Customer</option>
+        </select>
+        <button onclick="login()">Login</button>
+    </div>
+
+    <!-- Owner Panel -->
+    <div id="ownerPanel" class="hidden">
+        <h2>Owner Dashboard</h2>
+
+        <h3>Add Customer</h3>
+        <input type="text" id="newCustomer" placeholder="Customer Username">
+        <button onclick="addCustomer()">Add Customer</button>
+
+        <h3>Add Mess Bill</h3>
+        <select id="billCustomer"></select>
+        <input type="number" id="billAmount" placeholder="Amount">
+        <button onclick="addBill()">Add Bill</button>
+
+        <h3>All Bills</h3>
+        <table id="ownerBillsTable">
+            <tr><th>ID</th><th>Customer</th><th>Amount</th><th>Status</th></tr>
+        </table>
+        <button onclick="logout()">Logout</button>
+    </div>
+
+    <!-- Customer Panel -->
+    <div id="customerPanel" class="hidden">
+        <h2>Customer Dashboard</h2>
+        <h3>Pending Bills</h3>
+        <table id="customerBillsTable">
+            <tr><th>ID</th><th>Amount</th><th>Status</th><th>Action</th></tr>
+        </table>
+        <button onclick="logout()">Logout</button>
+    </div>
+
+</div>
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+
+<script>
+  // ===== Your Firebase config =====
+  const firebaseConfig = {
+    apiKey: "AIzaSyDmmlAgMTnL_SVGMyNlXIQlWM2x2jbWnlo",
+    authDomain: "mess-tracer.firebaseapp.com",
+    databaseURL: "https://mess-tracer-default-rtdb.firebaseio.com",
+    projectId: "mess-tracer",
+    storageBucket: "mess-tracer.firebasestorage.app",
+    messagingSenderId: "805266023583",
+    appId: "1:805266023583:web:680ec4413cba6fccfdaeaa",
+    measurementId: "G-GRHHHTWBCJ"
+  };
+
+  // Initialize Firebase
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.database();
+
+  let currentUser = null;
+
+  // ===== Login =====
+  function login() {
+    let username = document.getElementById("username").value.trim();
+    let role = document.getElementById("role").value;
+    if(!username) return alert("Enter username!");
+
+    db.ref('users/' + username).get().then(snapshot=>{
+        if(snapshot.exists() && snapshot.val().role===role){
+            currentUser = {username, role};
+            showDashboard(role);
+        } else {
+            if(role==="owner"){
+                // Auto-create first owner
+                db.ref('users/' + username).set({role:"owner"});
+                alert("Owner account created!");
+                currentUser = {username, role};
+                showDashboard(role);
+            } else {
+                alert("Customer account not found! Ask owner to add you.");
+            }
+        }
+    });
+  }
+
+  function showDashboard(role){
+    document.getElementById("loginSection").classList.add("hidden");
+    if(role==="owner"){
+        document.getElementById("ownerPanel").classList.remove("hidden");
+        renderOwnerData();
+    } else {
+        document.getElementById("customerPanel").classList.remove("hidden");
+        renderCustomerData();
+    }
+  }
+
+  function logout() {
+    currentUser = null;
+    document.getElementById("ownerPanel").classList.add("hidden");
+    document.getElementById("customerPanel").classList.add("hidden");
+    document.getElementById("loginSection").classList.remove("hidden");
+  }
+
+  // ===== Owner Functions =====
+  function addCustomer() {
+    let newCustomer = document.getElementById("newCustomer").value.trim();
+    if(!newCustomer) return alert("Enter a username!");
+    db.ref('users/' + newCustomer).get().then(snapshot=>{
+        if(snapshot.exists()) return alert("Customer already exists!");
+        db.ref('users/' + newCustomer).set({role:"customer"});
+        document.getElementById("newCustomer").value = "";
+        renderOwnerData();
+        alert("Customer added!");
+    });
+  }
+
+  function addBill() {
+    let customer = document.getElementById("billCustomer").value;
+    let amount = parseFloat(document.getElementById("billAmount").value);
+    if(!customer || !amount) return alert("Select customer and enter amount!");
+    let billId = Date.now(); // unique ID
+    db.ref('bills/' + billId).set({
+        customer: customer,
+        amount: amount,
+        status: "pending"
+    });
+    document.getElementById("billAmount").value = "";
+    renderOwnerData();
+    alert("Bill added!");
+  }
+
+  function renderOwnerData() {
+    // Fill customer select
+    db.ref('users').get().then(usersSnap=>{
+        let select = document.getElementById("billCustomer");
+        select.innerHTML = "";
+        let users = usersSnap.val() || {};
+        for(let key in users){
+            if(users[key].role==="customer"){
+                let opt = document.createElement("option");
+                opt.value = key;
+                opt.innerText = key;
+                select.appendChild(opt);
+            }
+        }
+    });
+
+    // Render bills table
+    db.ref('bills').get().then(billsSnap=>{
+        let table = document.getElementById("ownerBillsTable");
+        table.innerHTML = `<tr><th>ID</th><th>Customer</th><th>Amount</th><th>Status</th></tr>`;
+        let bills = billsSnap.val() || {};
+        for(let id in bills){
+            let row = table.insertRow();
+            row.insertCell(0).innerText = id;
+            row.insertCell(1).innerText = bills[id].customer;
+            row.insertCell(2).innerText = bills[id].amount;
+            row.insertCell(3).innerText = bills[id].status;
+        }
+    });
+  }
+
+  // ===== Customer Functions =====
+  function renderCustomerData() {
+    db.ref('bills').get().then(billsSnap=>{
+        let table = document.getElementById("customerBillsTable");
+        table.innerHTML = `<tr><th>ID</th><th>Amount</th><th>Status</th><th>Action</th></tr>`;
+        let bills = billsSnap.val() || {};
+        for(let id in bills){
+            if(bills[id].customer === currentUser.username){
+                let row = table.insertRow();
+                row.insertCell(0).innerText = id;
+                row.insertCell(1).innerText = bills[id].amount;
+                row.insertCell(2).innerText = bills[id].status;
+                let actionCell = row.insertCell(3);
+                if(bills[id].status==="pending"){
+                    let btn = document.createElement("button");
+                    btn.innerText = "Confirm";
+                    btn.onclick = ()=>confirmBill(id);
+                    actionCell.appendChild(btn);
+                } else {
+                    actionCell.innerText = "-";
+                }
+            }
+        }
+    });
+  }
+
+  function confirmBill(id){
+    db.ref('bills/' + id + '/status').set("confirmed");
+    renderCustomerData();
+    alert("Bill confirmed!");
+  }
+
+  // ===== Live updates =====
+  db.ref('bills').on('value', snapshot=>{
+    if(currentUser && currentUser.role==="owner") renderOwnerData();
+    if(currentUser && currentUser.role==="customer") renderCustomerData();
+  });
+
+</script>
+</body>
+</html>
